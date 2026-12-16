@@ -1079,6 +1079,11 @@ html.gr-open{overflow:hidden}
   .gr-bar{flex-direction:column}.gr-btn{width:100%}
 }
 @media(prefers-reduced-motion:reduce){.gr-aur i,.gr-hands,.gr-conf i{animation:none}.gr-conf{display:none}.gr-w,.gr-ln{opacity:1!important;filter:none!important;transform:none!important;animation:none!important}.gr-card{transition:opacity .2s}}
+
+/* roles */
+html.council .topbar .search,html.council #gq,html.council #addBtn,html.council #remBtn,html.council #aiFab,html.council #aiBtnM,html.council #sideCard{display:none!important}
+.hid-n{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-style:italic}.hid-n svg{width:13px;height:13px;flex:none}
+.n-oth .list li{padding:10px 0}.roles-help{display:flex;flex-direction:column;gap:6px;margin:10px 0}
 </style>
 
 <div id="pre" aria-hidden="true"><div class="pre-in"><div class="pre-l"></div><div class="pre-r"></div></div><div class="pre-w">Примирення<small>церковний облік</small></div></div>
@@ -1157,7 +1162,19 @@ function rid(){var a="abcdefghijklmnopqrstuvwxyz0123456789",s="";var b=new Uint8
 function perr(e){var c=e&&(e.code||"");return {code:(c==="42501"||c==="23505"||c==="PGRST301")?"invalid_argument":"unavailable",message:e&&e.message||""}}
 
 /* ---------- data ---------- */
-function fetchCol(col){var out=[];function page(from){return SB.from("docs").select("id,data").eq("col",col).order("id").range(from,from+999).then(function(r){if(r.error)throw r.error;out=out.concat(r.data);return r.data.length===1000?page(from+1000):out})}return page(0)}
+/* notes live in their own table (each note knows its author); the server shows each user only the notes they may read */
+function fetchNotes(){var out=[];function page(from){return SB.from("notes").select("pid,key,text,author,author_name").order("pid").order("key").range(from,from+999).then(function(r){if(r.error)throw r.error;out=out.concat(r.data||[]);return (r.data||[]).length===1000?page(from+1000):out})}return page(0).then(null,function(){return []})}
+function isBoss(){return !!ME&&(ME.role==="full"||ME.role==="owner")}
+function mergeNotes(rows,notes){var by={};notes.forEach(function(n){(by[n.pid]=by[n.pid]||[]).push(n)});var boss=isBoss();
+  return rows.map(function(r){var N=by[r.id];if(!N)return r;var d=JSON.parse(JSON.stringify(r.data||{})),m={};N.forEach(function(n){m[n.key]=n});
+    [["contacts","c:","cid"],["events","e:","eid"]].forEach(function(f){if(Array.isArray(d[f[0]]))d[f[0]].forEach(function(c){if(c&&c[f[2]]&&m[f[1]+c[f[2]]])c.note=m[f[1]+c[f[2]]].text})});
+    var own=boss?m["n:main"]:m["n:"+UID];if(own)d.notes=own.text;
+    if(boss){var oth=N.filter(function(n){return /^n:/.test(n.key)&&n.key!=="n:main"}).map(function(n){return {by:n.author_name||"диякон",text:n.text}});if(oth.length)d.notesOther=oth}
+    return {id:r.id,data:d}})}
+function fetchCol(col){if(col==="people"){if(ME&&ME.role==="council")return SB.rpc("council_people").then(function(r){if(r.error)throw r.error;return (r.data||[]).slice().sort(function(a,b){return a.id<b.id?-1:a.id>b.id?1:0})});
+    return Promise.all([fetchCol0(col),fetchNotes()]).then(function(x){return mergeNotes(x[0],x[1])})}
+  return fetchCol0(col)}
+function fetchCol0(col){var out=[];function page(from){return SB.from("docs").select("id,data").eq("col",col).order("id").range(from,from+999).then(function(r){if(r.error)throw r.error;out=out.concat(r.data);return r.data.length===1000?page(from+1000):out})}return page(0)}
 function fetchStaff(){return SB.from("staff").select("*").then(function(r){if(r.error)throw r.error;STAFF=r.data||[];window.__staff=STAFF;var mine=STAFF.filter(function(x){return x.user_id===UID})[0];if(mine)ME=mine;return STAFF})}
 function cfgView(d){d=Object.assign({},d||{});var ul={},un={},fu=[];STAFF.forEach(function(s){if(s.person_id)ul[s.user_id]=s.person_id;un[s.user_id]=s.name||s.email;if(s.role==="full"||s.role==="owner")fu.push(s.user_id)});d.userLinks=ul;d.userNames=un;d.fullUsers=fu;return d}
 function view(col,rows){return rows.map(function(r){return {id:r.id,exists:true,data:(function(d){return function(){return d}})(col==="config"?cfgView(r.data):r.data)}})}
@@ -1166,7 +1183,7 @@ var timers={};
 function refresh(col){clearTimeout(timers[col]);timers[col]=setTimeout(function(){fetchCol(col).then(function(rows){var same=!!cache[col]&&JSON.stringify(cache[col])===JSON.stringify(rows);cache[col]=rows;if(same)return;window.__remote=true;try{notify(col)}finally{window.__remote=false}},function(e){(subs[col]||[]).forEach(function(s){if(s.err&&!cache[col])s.err(perr(e))})})},60)}
 function subscribe(col,s){(subs[col]=subs[col]||[]).push(s);if(cache[col])setTimeout(function(){notify(col)},0);else refresh(col);return function(){subs[col]=(subs[col]||[]).filter(function(x){return x!==s})}}
 function putLocal(col,id,data){var rows=(cache[col]||[]).slice(),i=-1;rows.forEach(function(r,k){if(r.id===id)i=k});if(data===null){if(i>=0)rows.splice(i,1)}else if(i>=0)rows[i]={id:id,data:data};else rows.push({id:id,data:data});cache[col]=rows;notify(col)}
-function writeDoc(col,id,body){var data=JSON.parse(JSON.stringify(body||{}));if(col==="config"){delete data.userLinks;delete data.userNames;delete data.fullUsers}
+function writeDoc(col,id,body){var data=JSON.parse(JSON.stringify(body||{}));if(col==="config"){delete data.userLinks;delete data.userNames;delete data.fullUsers}if(col==="people")delete data.notesOther;
   var row={data:data,deacon:col==="people"&&window.__derive?String(window.__derive(data)||""):""};
   return SB.from("docs").update(row).eq("col",col).eq("id",id).select("id").then(function(r){if(r.error)throw perr(r.error);if(r.data&&r.data.length)return;
     return SB.from("docs").insert(Object.assign({col:col,id:id},row)).then(function(q){if(q.error)throw perr(q.error)})}).then(function(){putLocal(col,id,data)})}
@@ -1206,9 +1223,9 @@ function live(){SB.channel("app").on("postgres_changes",{event:"*",schema:"publi
 
 /* ---------- user ---------- */
 function avatar(name){var t=String(name||"?").trim().split(/\s+/).map(function(w){return w[0]||""}).slice(0,2).join("").toUpperCase()||"?";return "data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" fill="#131315"/><text x="40" y="50" font-family="system-ui,sans-serif" font-size="30" fill="#fff" text-anchor="middle">'+esc(t)+'</text></svg>')}
-function meObj(){var n=(ME&&ME.name)||EMAIL;return {id:UID,name:n,avatarUrl:avatar(n),color:"#131315",email:EMAIL,isOwner:ME.role==="owner",canEdit:ME.role==="owner"||ME.role==="full"}}
+function meObj(){var n=(ME&&ME.name)||EMAIL;return {id:UID,name:n,avatarUrl:avatar(n),color:"#131315",email:EMAIL,isOwner:ME.role==="owner",canEdit:ME.role==="owner"||ME.role==="full",council:ME.role==="council"}}
 var USER={me:function(){return Promise.resolve(meObj())},id:function(){return Promise.resolve(UID)},isOwner:function(){return Promise.resolve(ME.role==="owner")},canEdit:function(){return Promise.resolve(ME.role==="owner"||ME.role==="full")},
-  can:function(k){return Promise.resolve(k==="data.write")},
+  can:function(k){return Promise.resolve(k==="data.write"&&!(ME&&ME.role==="council"))},
   profiles:function(ids){var o={};[].concat(ids||[]).forEach(function(id){var s=STAFF.filter(function(x){return x.user_id===id})[0],n=s?(s.name||s.email):"";o[id]={id:id,name:n,avatarUrl:avatar(n),color:"#131315",email:s?s.email:null,isMe:id===UID,guest:false}});return Promise.resolve(o)}};
 var DOWN={save:function(o){try{var data=o.data,blob=data instanceof Blob?data:new Blob([data],{type:/\.xlsx$/i.test(o.filename)?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":/\.json$/i.test(o.filename)?"application/json":/\.html$/i.test(o.filename)?"text/html":"application/octet-stream"});
     var a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=o.filename||"file";document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);return Promise.resolve()}catch(e){return Promise.reject({code:"failed"})}}};
@@ -1277,7 +1294,7 @@ SB.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(s)enter(s.
   /* after sign-in: find out whether this device is already subscribed and refresh its record */
   READY.then(function(){if(!P.ok||Notification.permission!=="granted")return;reg().then(function(r){return r.pushManager.getSubscription()}).then(function(s){P.on=!!s;tell();if(s)save(s).then(function(){},function(){})},function(){})})})();
 /* new version check: the page knows its own build id and compares it with version.txt on the server */
-(function(){var dir=location.pathname.indexOf("/prymyrennia-site")>=0?"":"prymyrennia-site/",cur="5d0cbbdbea52",shown=false;
+(function(){var dir=location.pathname.indexOf("/prymyrennia-site")>=0?"":"prymyrennia-site/",cur="8db781a8ea58",shown=false;
   function latest(){return fetch(dir+"version.txt?v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){return String(t).trim()})}
   function busy(){if(document.querySelector("dialog[open]"))return true;var f=document.querySelectorAll("input,textarea");for(var i=0;i<f.length;i++){var e=f[i];if(e.type==="checkbox"||e.type==="radio"||e.type==="date"||e.id==="gq")continue;if(e.value&&e.value!==e.defaultValue)return true}return false}
   function reload(v){location.replace(location.pathname+"?v="+encodeURIComponent(v))}
@@ -1361,7 +1378,7 @@ function pill(st,p){return '<span class="pill s-'+st+'">'+esc(st==="none"&&p&&p.
 function lastContact(p){var m="";(p.contacts||[]).forEach(function(c){if(c.date>m)m=c.date});return m}
 function ntag(p){return (p.needs||[]).map(function(n){var i=NEEDS.indexOf(n);return ' <span class="pill s-note pc n'+(i<0?9:i)+'">'+esc(n)+'</span>'}).join("")}
 function invRel(t,sex){var f=sex==="ж";if(t==="чоловік"||t==="дружина")return f?"дружина":"чоловік";if(t==="батько"||t==="мати")return f?"донька":"син";if(t==="син"||t==="донька")return f?"мати":"батько";if(t==="брат"||t==="сестра")return f?"сестра":"брат";return "інший родич"}
-function evDetail(e){return [e.until?"термін до "+fd(e.until):"",e.how,e.deacon?careWord(canon(e.deacon))+": "+canon(e.deacon):"",e.note].filter(Boolean).join(" · ")}
+function evDetail(e){return [e.until?"термін до "+fd(e.until):"",e.how,e.deacon?careWord(canon(e.deacon))+": "+canon(e.deacon):"",e.note||(e.hn?"примітку бачать пастори":"")].filter(Boolean).join(" · ")}
 function who(x){return '<div class="who"><span class="av">'+esc(ini(x.p))+'</span><span>'+esc(x.n)+rtag(x.p.id)+ntag(x.p)+'</span></div>'}
 function plink(x,extra){return '<button class="link" data-act="open" data-id="'+esc(x.p.id)+'">'+esc(x.n)+'</button>'+(extra?' <span class="muted small">'+esc(extra)+'</span>':"")}
 function hbars(rows,act_){var mx=Math.max.apply(null,rows.map(function(r){return r[1]}).concat([1]));
@@ -1646,7 +1663,7 @@ function renderDlg0(){
     h='<div class="dlg"><div class="dlg-head hero-head '+heroCls(p,d)+'">'+avFig(p,"big")+'<div><h2>'+esc(fio(p))+'</h2><div class="small muted">'+pill(d.st,p)+rtag(p.id)+' '+(d.deacon?(d.active?careWord(d.deacon)+": ":"останній "+careWord(d.deacon)+": ")+esc(d.deacon):"ні за ким не закріплено")+'</div></div><button class="iconbtn x" data-act="close" aria-label="Закрити">'+ico("x")+'</button></div>';
     if(S.mode==="edit")h+=personForm(p,false)+'<div class="bar"><button class="btn primary" data-act="saveEdit">Зберегти зміни</button><button class="btn" data-act="mode" data-m="">Скасувати</button></div>';
     else{
-      h+='<dl class="facts">'+[["Вік",a==null?"":a+" р. ("+fd(p.birth)+")"],["Стать",p.sex==="ч"?"чоловік":p.sex==="ж"?"жінка":""],["Телефон",p.phone],["Адреса",[p.place,p.address].filter(Boolean).join(", ")],["Сім\'я",p.family],["Сімейний стан",p.marital],["Шлюб",fd(p.wedding)],["У чаті «Примирення»",p.chat],["Діти",kidsText(p)],["Мала група",groupsOf(p.id).map(function(g){return g.name}).join(", ")],["Хрещення",fd(p.baptism)],["У церкві з",fd(d.joined)],["Вибув",d.left==="?"?"дата невідома":fd(d.left)],["Примітки",p.notes]].filter(function(r){return r[1]}).map(function(r){return '<div><dt>'+r[0]+'</dt><dd>'+(r[0]==="Телефон"?tel(r[1]):esc(r[1]))+'</dd></div>'}).join("")+'</dl>';
+      h+='<dl class="facts">'+[["Вік",a==null?"":a+" р. ("+fd(p.birth)+")"],["Стать",p.sex==="ч"?"чоловік":p.sex==="ж"?"жінка":""],["Телефон",p.phone],["Адреса",[p.place,p.address].filter(Boolean).join(", ")],["Сім\'я",p.family],["Сімейний стан",p.marital],["Шлюб",fd(p.wedding)],["У чаті «Примирення»",p.chat],["Діти",kidsText(p)],["Мала група",groupsOf(p.id).map(function(g){return g.name}).join(", ")],["Хрещення",fd(p.baptism)],["У церкві з",fd(d.joined)],["Вибув",d.left==="?"?"дата невідома":fd(d.left)],["Примітки",p.notes]].filter(function(r){return r[1]}).map(function(r){return '<div><dt>'+r[0]+'</dt><dd>'+(r[0]==="Телефон"?tel(r[1]):esc(r[1]))+'</dd></div>'}).join("")+'</dl>'+notesOthers(p);
       if(d.st==="note"){var le=lastEv(p,"note_on");h+='<div class="box small">'+(le&&le.until?(le.until<=today()?'<b style="color:var(--bad)">Термін замітки минув '+fd(le.until)+'</b>':'Замітка діє до '+fd(le.until)):'Термін замітки не вказано — нагадування не спрацює.')+'</div>'}
       if(d.st==="excluded")h+='<div class="box small"><div>'+(p.remindOff?'Нагадування вимкнено.':'Наступне нагадування: '+fd(exclDue(p))+(p.followUp?' · останній контакт '+fd(p.followUp):""))+'</div>'+(S.canWrite?'<div class="bar">'+(p.remindOff?'<button class="btn small" data-act="ron" data-id="'+esc(p.id)+'">Увімкнути нагадування</button>':'<button class="btn small" data-act="follow" data-id="'+esc(p.id)+'">Поцікавились, нагадати через 2 місяці</button><button class="btn small danger" data-act="roff" data-id="'+esc(p.id)+'">Не нагадувати</button>')+'</div>':"")+'</div>';
       if(S.canWrite){
@@ -1668,7 +1685,7 @@ function renderDlg0(){
       var CT=(p.contacts||[]).map(function(c,i){return Object.assign({i:i},c)}).sort(function(a,b){return a.date<b.date?1:-1}),me="";try{me=localStorage.getItem("me")||""}catch(e){}
       h+='<div><div class="bar" style="margin-bottom:8px"><h3 class="grow">Відвідини і контакти</h3>'+(W?'<button class="btn small" data-act="mode" data-m="contact">Додати контакт</button>':"")+'</div>'+
         (S.mode==="contact"?'<div class="box"><div class="form"><label>Дата<input id="c_date" type="date" value="'+today()+'"></label><label>Що це було<select id="c_kind">'+opts(CKIND,CKIND[0])+'</select></label><label>Хто відвідав / дзвонив<input id="c_by" value="'+esc(me||myName())+'"></label><label class="wide">Що з\'ясували<input id="c_note"></label></div><div class="bar"><button class="btn primary" data-act="saveContact">Зберегти контакт</button><button class="btn" data-act="mode" data-m="">Скасувати</button></div></div>':"")+
-        (CT.length?'<ol class="tl">'+CT.map(function(c){return '<li><div><div class="d">'+fd(c.date)+'</div><div>'+esc(c.kind||"контакт")+(c.by?' <span class="muted small">· '+esc(c.by)+'</span>':"")+'</div><div class="small muted">'+esc(c.note||"")+'</div></div>'+(W?'<button class="btn small'+(S.confirm===1000+c.i?" danger":"")+'" data-act="delContact" data-i="'+c.i+'">'+(S.confirm===1000+c.i?"Точно видалити?":"Видалити")+'</button>':"")+'</li>'}).join("")+'</ol>':'<div class="muted small">Контактів ще не записано.</div>')+'</div>';
+        (CT.length?'<ol class="tl">'+CT.map(function(c){return '<li><div><div class="d">'+fd(c.date)+'</div><div>'+esc(c.kind||"контакт")+(c.by?' <span class="muted small">· '+esc(c.by)+'</span>':"")+'</div><div class="small muted">'+hidNote(c)+'</div></div>'+(W?'<button class="btn small'+(S.confirm===1000+c.i?" danger":"")+'" data-act="delContact" data-i="'+c.i+'">'+(S.confirm===1000+c.i?"Точно видалити?":"Видалити")+'</button>':"")+'</li>'}).join("")+'</ol>':'<div class="muted small">Контактів ще не записано.</div>')+'</div>';
       h+='<div><h3 style="margin-bottom:10px">Історія</h3>'+(E.length?'<ol class="tl">'+E.map(function(e){return '<li'+(EV[e.type]&&EV[e.type].out?' class="e-out"':"")+'><div><div class="d">'+fdE(e.date)+'</div><div>'+esc(EV[e.type]?EV[e.type].label:e.type)+'</div><div class="small muted">'+esc(evDetail(e))+'</div>'+(mOf(e)?'<button class="link small" data-act="goMeeting" data-v="'+esc(mOf(e).id)+'">'+esc(mLabel(mOf(e)))+'</button>':"")+'</div>'+(S.canWrite?'<button class="btn small'+(S.confirm===e.i?" danger":"")+'" data-act="delEv" data-i="'+e.i+'">'+(S.confirm===e.i?"Точно видалити?":"Видалити")+'</button>':"")+'</li>'}).join("")+'</ol>':'<div class="muted">Подій ще немає.</div>')+'</div>';
       h+='<div><button class="btn small" data-act="prCard">Картка для друку</button></div>';
       if(S.isAdmin){var PL=logAll().filter(function(e){return e.col==="people"&&e.id===p.id}).slice(0,15);if(PL.length)h+='<div><h3 style="margin-bottom:10px">Хто змінював картку</h3><ul class="list">'+PL.map(function(e){return '<li class="small"><span style="flex:0 0 190px" class="muted">'+fts(e.ts)+' · '+esc(uname(e.uid))+'</span><span class="grow">'+(e.act==="add"?"картку створено<br>":"")+(e.ch||[]).map(esc).join("<br>")+'</span></li>'}).join("")+'</ul></div>'}
@@ -1813,7 +1830,7 @@ function vLog(){
   if(!all.length)return h+'<div class="panel empty">Журнал поки порожній. Записи з\'являться після першої зміни, зробленої на цій сторінці.</div>';
   return h+'<div class="panel"><div class="pad small muted">Записів: '+L.length+(L.length>300?" · показано останні 300":"")+'</div>'+(L.length?logRows(L.slice(0,300)):'<div class="empty">Нічого не знайдено.</div>')+'</div>'}
 function curGroup(){return S.groups.filter(function(g){return g.id===S.gView})[0]}
-function go(tab){if(tab==="reminders"){remOpen();return}S.tab=tab;try{history.replaceState(null,"","#"+tab)}catch(e){}render();window.scrollTo(0,0)}
+function go(tab){if(tab==="reminders"){remOpen();return}if(isCouncil()&&COUNCIL_TABS.indexOf(tab)<0){toast("Братській раді доступні огляд і статистика.");return}S.tab=tab;try{history.replaceState(null,"","#"+tab)}catch(e){}render();window.scrollTo(0,0)}
 
 function render0(){
   CACHE=null;
@@ -1963,7 +1980,7 @@ function emp(ic,t,s){return '<div class="panel empty"><span class="ei">'+ico(ic)
 function avc(s){var h=0;s=String(s||"");for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return "c"+(h%5)}
 function short(p){return [p.last,p.first].filter(Boolean).join(" ")}
 
-function setHead(){
+function setHead(){councilApply();
   var t=TITLES[S.tab];if(S.tab==="home"&&S.me&&S.me.name)t="Вітаю, "+S.me.name.split(" ")[0]+"!";
   document.getElementById("title").textContent=t;document.getElementById("sub").textContent=SUBT[S.tab]||"";
   var av=document.getElementById("meAv");if(S.me&&S.me.avatarUrl&&!avOk(person(myPid()))){if(av.getAttribute("src")!==S.me.avatarUrl)av.src=S.me.avatarUrl;av.hidden=false}
@@ -1989,7 +2006,7 @@ ICO.sliders='<path d="M4 6h10M4 12h2M10 12h10M4 18h12"/><circle cx="16" cy="6" r
 var DASH=[["verse","Слово на сьогодні"],["yt","Трансляція"],["stats","Цифри в рядок"],["strip","Приріст і вік"],["f1","Членів церкви"],["f2","Медіанний вік"],["f3","Нагадування"],["chart","Рух за роками"],["dk","Члени за дияконами і пасторами"],["m1","Прийнято за рік"],["m2","Вибуло за рік"],["m3","Пастори"],["m4","Малі групи"],["serve","Служіння"],["l1","Потребує уваги"],["l2","Дати на 2 тижні"],["l3","Останні зміни"]];
 function hideNorm(a){var o=a.filter(function(k){return typeof k==="string"});if(o.indexOf("minis")>=0){o=o.filter(function(k){return k!=="minis"}).concat(["m1","m2","m3","m4"])}return o.filter(function(k,i,x){return x.indexOf(k)===i})}
 S.hide=[];try{var hs0=JSON.parse(localStorage.getItem("dashHide")||"[]");if(Array.isArray(hs0))S.hide=hideNorm(hs0)}catch(e){}
-function on(k){return S.hide.indexOf(k)<0}
+function on(k){if(isCouncil()&&COUNCIL_HIDE.indexOf(k)>=0)return false;return S.hide.indexOf(k)<0}
 S.tourDone=false;try{S.tourDone=localStorage.getItem("tourDone")==="1"}catch(e){}
 function dashSave(){try{localStorage.setItem("dashHide",JSON.stringify(S.hide));if(S.tourDone)localStorage.setItem("tourDone","1")}catch(e){}if(rdb&&S.uid)rdb.doc("data/users/"+S.uid+"/prefs").set({hide:S.hide,tour:S.tourDone?1:0,nav:S.nav||[],lay:S.lay}).catch(function(){})}
 function dashLoad(){if(S.dashLoaded)return;if(!rdb||!S.uid){if(S.roleKnown)S.prefsOK=true;return}S.dashLoaded=true;rdb.doc("data/users/"+S.uid+"/prefs").get().then(function(d){var v=d.exists&&d.data();if(v){if(Array.isArray(v.hide))S.hide=hideNorm(v.hide);if(v.lay&&typeof v.lay==="object"){S.lay=wgNorm(v.lay);try{localStorage.setItem("dashLayout",JSON.stringify(S.lay))}catch(e){}}if(v.tour)S.tourDone=true;if(Array.isArray(v.nav)&&v.nav.length){S.nav=v.nav.filter(function(k){return typeof k==="string"});try{localStorage.setItem("navOrder",JSON.stringify(S.nav))}catch(e){}navApply()}}S.prefsOK=true;if(S.ready)render()},function(){S.prefsOK=true})}
@@ -2284,7 +2301,7 @@ function personForm(p,isNew){p=p||{};function f(l,id,v,type,cls){return '<label'
     f("Телефон","f_phone",p.phone)+f("Населений пункт","f_place",p.place)+f("Адреса","f_address",p.address,"text","wide")+'<label>Район Чернівців<select id="f_district">'+opts(distNames(),p.district,distOf(p)&&!p.district?"авто: "+distOf(p):"не вказано")+'</select></label>'+f("Сім\'я (спільна назва для родини)","f_family",p.family,"text","wide")+'<label>Сімейний стан<select id="f_marital">'+opts(MARITAL,p.marital,"—")+'</select></label>'+f("Дата шлюбу","f_wedding",p.wedding,"date")+'<label>У чаті «Примирення»<select id="f_chat">'+opts(["так","ні"],p.chat,"—")+'</select></label>'+kidsForm(p,isNew)+
     (isNew||derive(p).st==="none"?'<label>Хто це<select id="f_kind">'+(isNew?'<option value="">член церкви</option>':'<option value="">не вказано</option>')+opts(KINDS,p.kind)+'</select></label>':"")+
     (isNew?f("Дата прийняття в члени церкви","f_adate","","date")+'<label>Як прийшов<select id="f_how">'+opts(HOW,HOW[0])+'</select></label><label>Закріплений за<select id="f_deacon">'+opts(careList(),"","не закріплений")+'</select></label><div class="wide small muted">Дата прийняття — це день, коли людину прийняли в члени церкви, а не сьогоднішня дата. Якщо не знаєте — лишіть порожньою, допишете пізніше через «Редагувати дані».</div>':"")+
-    '<label class="wide">Примітки<textarea id="f_notes">'+esc(p.notes||"")+'</textarea></label></div>'}
+    '<label class="wide">'+(window.__SITE&&lim()?"Мої примітки <span class=\"muted small\">· бачите ви і пастори</span>":window.__SITE?"Примітки пасторів <span class=\"muted small\">· диякони їх не бачать</span>":"Примітки")+'<textarea id="f_notes">'+esc(p.notes||"")+'</textarea></label></div>'}
 /* ---------- participation state: active, long absent, serving in the army, moving to another church, custom ---------- */
 var PART=["активний","давно не відвідує","служить у ЗСУ","за кордоном","у процесі переходу до іншої церкви"];FL.part="Стан у церкві";S.fPart="";
 function partList(){var o=PART.concat(S.cfg.customParts||[]);S.people.forEach(function(p){if(p.part&&o.indexOf(p.part)<0)o.push(p.part)});return o.filter(function(n,i){return o.indexOf(n)===i})}
@@ -2388,9 +2405,9 @@ if(a==="newsTourNew"){dlg.close();tourNewStart();return true}
 var FULLR=["Секретар","Адміністратор"];
 function isOffice(id){return !!id&&(isPastor(id)||FULLR.some(function(r){return (S.min[r]||[]).indexOf(id)>=0}))}
 window.__derive=function(b){try{return derive(b).deacon||""}catch(e){return ""}};
-var SROLE={pending:"очікує підтвердження",deacon:"диякон: бачить усіх, змінює своїх",full:"повні права",owner:"власник",blocked:"заблоковано"};
+var SROLE={pending:"очікує підтвердження",deacon:"диякон: бачить усіх, змінює своїх",council:"братська рада: лише статистика",full:"повні права",owner:"власник",blocked:"заблоковано"};
 function usersPanel(){if(!window.__SITE)return usersPanel0();var rows=(window.__staff||[]).slice().sort(function(a,b){return (a.role==="pending"?0:1)-(b.role==="pending"?0:1)||(a.name||a.email).localeCompare(b.name||b.email,"uk")}),pend=rows.filter(function(r){return r.role==="pending"}).length;
-  return '<div class="panel pad">'+sh("Користувачі",rows.length)+'<div class="muted small hint">Кожен служитель сам реєструється на сайті зі своєю поштою і паролем, після чого з\'являється тут як «очікує підтвердження». Переконайтеся, що це справді він, виберіть права й прив\'яжіть до картки. Диякона обов\'язково прив\'яжіть до його картки — за нею визначаються «його» люди.</div>'+(pend?'<div class="alert"><span class="grow">Чекають підтвердження: '+pend+'</span></div>':"")+
+  return '<div class="panel pad">'+sh("Користувачі",rows.length)+'<div class="muted small hint">Кожен служитель сам реєструється на сайті зі своєю поштою і паролем, після чого з\'являється тут як «очікує підтвердження». Переконайтеся, що це справді він, виберіть права й прив\'яжіть до картки. Диякона обов\'язково прив\'яжіть до його картки — за нею визначаються «його» люди.</div><div class="box small roles-help"><div><b>Пастори</b> (повні права) бачать і змінюють усе.</div><div><b>Диякони</b> бачать усіх, змінюють своїх людей. Чужих приміток до людей і до зустрічей не бачать.</div><div><b>Братська рада</b> бачить усю статистику й імена, але не відкриває картки людей і нічого не змінює.</div></div>'+(pend?'<div class="alert"><span class="grow">Чекають підтвердження: '+pend+'</span></div>':"")+
     '<ul class="list rem">'+rows.map(function(r){var mine=S.uid===r.user_id,lock=r.role==="owner"&&!S.isOwner;return '<li><span class="rn">'+esc(r.name||"без імені")+(mine?' <span class="muted small">(ви)</span>':"")+'<br><span class="muted small" style="font-weight:400">'+esc(r.email)+'</span></span>'+
       '<select data-srole="'+esc(r.user_id)+'" aria-label="Права"'+(mine||lock?" disabled":"")+'>'+Object.keys(SROLE).filter(function(k){return k!=="owner"||S.isOwner||r.role==="owner"}).map(function(k){return '<option value="'+k+'"'+(r.role===k?" selected":"")+'>'+SROLE[k]+'</option>'}).join("")+'</select>'+
       '<select class="grow" data-sperson="'+esc(r.user_id)+'" aria-label="Картка людини"'+(lock?" disabled":"")+'><option value="">не прив\'язано до картки</option>'+all().filter(function(x){return x.d.active||x.p.id===r.person_id}).map(function(x){return '<option value="'+esc(x.p.id)+'"'+(r.person_id===x.p.id?" selected":"")+'>'+esc(x.n)+'</option>'}).join("")+'</select></li>'}).join("")+'</ul></div>'}
@@ -2398,7 +2415,7 @@ document.addEventListener("change",function(e){var t=e.target,d=t.dataset||{};if
   st.updateStaff(d.srole||d.sperson,d.srole?{role:t.value}:{person_id:t.value}).then(function(){toast("Збережено")},function(){toast("Не вдалося зберегти. Можливо, бракує прав.")})});
 function lim(){if(window.__site)return window.__site.role==="deacon";if(!(S.canWrite&&S.roleKnown)||S.isAdmin)return false;if((S.cfg.fullUsers||[]).indexOf(S.uid)>=0)return false;return !isOffice(myPid())}
 function ownOnly(p){if(!p||!lim())return false;var md=myDeacon();return !(md&&derive(p).deacon===md)}
-function renderDlg(){if(S.mode==="rems"){var sc=dlg.open?dlg.scrollTop:0;dlg.innerHTML='<div class="dlg rems"><div class="dlg-head"><h2>Нагадування</h2><button class="iconbtn x" data-act="close" aria-label="Закрити">'+ico("x")+'</button></div>'+vReminders()+'</div>';if(!dlg.open)dlg.showModal();dlg.scrollTop=sc;strip(dlg);return}if(S.mode==="news"){dlg.innerHTML=newsDlg();if(!dlg.open)dlg.showModal();strip(dlg);return}if(S.mode==="care"){dlg.innerHTML=careDlg();if(!dlg.open)dlg.showModal();strip(dlg);return}if(S.mode==="ages"){dlg.innerHTML=agesDlg();if(!dlg.open)dlg.showModal();strip(dlg);return}if(S.mode==="nav"){dlg.innerHTML=navDlg();if(!dlg.open)dlg.showModal();strip(dlg);return}if(S.mode==="dist"){dlg.innerHTML=distDlg();if(!dlg.open)dlg.showModal();dlg.scrollTop=0;strip(dlg);try{var dae=document.activeElement;if(dae&&dae.blur&&dlg.contains(dae))dae.blur()}catch(e){}return}var p=S.mode==="new"?null:person(S.card),cw=S.canWrite;if(S.mode==="new"?lim():ownOnly(p))S.canWrite=false;try{renderDlg0()}finally{S.canWrite=cw}
+function renderDlg(){if(S.mode==="rems"){var sc=dlg.open?dlg.scrollTop:0;dlg.innerHTML='<div class="dlg rems"><div class="dlg-head"><h2>Нагадування</h2><button class="iconbtn x" data-act="close" aria-label="Закрити">'+ico("x")+'</button></div>'+vReminders()+'</div>';if(!dlg.open)dlg.showModal();dlg.scrollTop=sc;strip(dlg);return}if(S.mode==="news"){dlg.innerHTML=newsDlg();if(!dlg.open)dlg.showModal();strip(dlg);return}if(S.mode==="care"){dlg.innerHTML=careDlg();if(!dlg.open)dlg.showModal();strip(dlg);return}if(S.mode==="ages"){dlg.innerHTML=agesDlg();if(!dlg.open)dlg.showModal();strip(dlg);return}if(S.mode==="nav"){dlg.innerHTML=navDlg();if(!dlg.open)dlg.showModal();strip(dlg);return}if(S.mode==="dist"){dlg.innerHTML=distDlg();if(!dlg.open)dlg.showModal();dlg.scrollTop=0;strip(dlg);try{var dae=document.activeElement;if(dae&&dae.blur&&dlg.contains(dae))dae.blur()}catch(e){}return}if(isCouncil()){S.card=null;S.mode="";if(dlg.open)dlg.close();toast("Картки людей відкривають пастори і диякони.");return}var p=S.mode==="new"?null:person(S.card),cw=S.canWrite;if(S.mode==="new"?lim():ownOnly(p))S.canWrite=false;try{renderDlg0()}finally{S.canWrite=cw}
   Array.prototype.forEach.call(dlg.querySelectorAll(".facts dd"),function(d){if(d.textContent.length>34)d.parentNode.classList.add("wide")});
   if(p&&ownOnly(p)&&dlg.open){var d=dlg.querySelector(".dlg-head");if(d)d.insertAdjacentHTML("afterend",'<div class="box small" style="margin-inline:12px">Ця людина закріплена за іншим служителем, тому картка відкрита лише для перегляду. Зміни вносить її диякон, пастор або секретар.</div>')}
   strip(dlg)}
@@ -2421,6 +2438,7 @@ function tourSteps(){var full=S.canWrite&&!lim(),s=[
   if(S.isAdmin)s.push({tab:"log",ic:"history",sel:"#app>.panel",one:1,t:"Журнал і користувачі",x:"Тут видно, хто й що змінив, і будь-яку зміну можна повернути. Тут же ви підтверджуєте нових користувачів і задаєте їм права."});
   s.push({tab:"home",ic:"spark",sel:"#aiFab,#aiBtnM",t:"Помічник",x:"Кругла кольорова кнопка: на комп'ютері внизу праворуч, на телефоні — вгорі біля пошуку. Пишіть коротко: «знайди Бурлаку», «нагадай у суботу подзвонити Вадиму», «запиши: сьогодні відвідав Вадима», «познач Вадима як служить у ЗСУ» — він знайде або запише сам. Напишіть «що ти вмієш», щоб побачити всі команди."+(AI.gem?" А можна й просто запитати: «скільки дітей ходить у недільну школу?» — відповість модель Gemini, а імена й телефони до Google не потрапляють.":"")});
   s.push({tab:"home",ic:"check",sel:".me,#meBtnM",t:"Готово",x:"Ці підказки і список останніх оновлень завжди є в меню під вашим іменем (на телефоні — кружечок угорі). Коли виходить оновлення, застосунок сам покаже, що змінилось."});
+  if(isCouncil()){s=s.filter(function(x){return x&&COUNCIL_TABS.indexOf(x.tab)>=0&&!/aiFab|side-top/.test(x.sel||"")&&x.ic!=="grid"});s.splice(1,0,{tab:"home",ic:"shield",t:"Ваш доступ: братська рада",x:"Вам відкрита вся статистика церкви: огляд з цифрами і вкладка «Статистика» з діаграмами та мапою. Імена людей видно, але картки з телефонами, адресами, датами народження і примітками відкривають лише пастори та диякони. Змінювати дані братська рада не може."})}
   return s.filter(Boolean)}
 function tourHl(tab){Array.prototype.forEach.call(document.querySelectorAll("#nav button"),function(b){b.classList.toggle("tour-hl",!!tab&&b.dataset.tab===tab)});var m=document.getElementById("navMore");if(m)m.classList.toggle("tour-hl",!!tab&&!!document.querySelector("#navX button.tour-hl"))}
 function tourMark(scroll){document.body.classList.toggle("touring",!!TOUR);Array.prototype.forEach.call(document.querySelectorAll(".tour-on,.tour-in"),function(e){e.classList.remove("tour-on");e.classList.remove("tour-in")});if(!TOUR)return;
@@ -2437,11 +2455,12 @@ function tourShow(){var el=document.getElementById("tour");wgDemoStop();if(!TOUR
   el.innerHTML='<span class="si t-lime">'+ico(st.ic)+'</span><div class="tr-b"><div class="tr-n">'+(TOUR.kind==="new"?"Нове · ":"")+'Крок '+(TOUR.i+1)+' з '+TOUR.s.length+'</div><b>'+esc(st.t)+'</b><p>'+esc(st.x)+'</p>'+(st.art==="nav"?'<div class="tr-art" aria-hidden="true"><i></i><i class="a"></i><i class="b"></i><i class="mv"></i><i></i><u></u></div>':"")+(st.demo&&wgDesk()?'<div class="tr-live">'+ico("play")+' Дивіться на картки вище — показую, як це працює</div>':"")+'<div class="bar"><button class="link small" data-act="tourEnd">Пропустити</button><span class="grow"></span>'+(TOUR.i?'<button class="btn small" data-act="tourPrev">Назад</button>':"")+'<button class="btn small primary" data-act="tourNext">'+(TOUR.i===TOUR.s.length-1?(TOUR.kind==="new"?"Що нового":"Почати роботу"):"Далі")+'</button></div></div>'}
 function tourStart(){if(dlg.open)dlg.close();if(AI.open){AI.open=false;aiRender()}S.dashEdit=false;TOUR={i:0,s:tourSteps()};tourShow()}
 /* short tour for people who already know the app: only what the latest update brought. Rewrite these steps together with every new NEWS entry and keep TOURNEW_ID equal to its id. */
-var TOURNEW_ID="2026-10-13";
-function tourNewSteps(){if(typeof NEWS==="undefined"||NEWS[0].id!==TOURNEW_ID)return [];var s=[
-  {tab:"home",ic:"spark",t:"Вийшло оновлення",x:"Одна новинка, пів хвилини: помічник тепер розуміє звичайні запитання."},
-  {tab:"home",ic:"spark",sel:"#aiFab,#aiBtnM",t:"Питайте як у людини",x:"Натисніть кольорову кнопку помічника і просто запитайте: «скільки дітей ходить у недільну школу?» або «хто з молоді давно не був на зв'язку?». Відповідь готує безкоштовна модель Gemini від Google."},
-  {tab:"home",ic:"shield",sel:"#aiFab,#aiBtnM",t:"Імена й телефони захищені",x:"До Google іде лише закодований список: замість імен — номери, без телефонів, адрес, дат народження і приміток. Імена у відповіді застосунок підставляє вже у вас. Короткі команди на кшталт «знайди Бурлаку» чи «нагадай…» працюють, як і раніше, одразу."},
+var TOURNEW_ID="2026-12-16";
+function tourNewSteps(){if(typeof NEWS==="undefined"||NEWS[0].id!==TOURNEW_ID)return [];var dk=window.__SITE&&lim(),s=[
+  {tab:"home",ic:"shield",t:"Вийшло оновлення",x:"Пів хвилини: тепер у застосунку чіткі права доступу — пастори, диякони і нова роль «братська рада»."},
+  dk?{tab:"people",ic:"lock",sel:"#app>.panel",one:1,t:"Ваші примітки — лише ваші",x:"Примітки до людей і до зустрічей, які пишете ви, бачите тільки ви і пастори. Чужі примітки в картках тепер приховані: на їхньому місці напис «примітку бачать автор і пастори». Самі зустрічі й події видно, як і раніше."}
+    :{tab:"people",ic:"lock",sel:"#app>.panel",one:1,t:"Примітки дияконів приватні",x:"Диякони бачать лише свої примітки до людей і до зустрічей. Пастори бачать усі: у картці людини з'явився блок «Примітки дияконів». Старі примітки бачать тільки пастори."},
+  S.isAdmin&&window.__SITE?{tab:"log",ic:"users",sel:"#app>.panel",one:1,t:"Нова роль: братська рада",x:"У списку користувачів біля кожного можна вибрати «братська рада: лише статистика». Такий служитель бачить огляд і всю статистику з іменами, але не відкриває картки людей і нічого не змінює."}:null,
   {tab:"home",ic:"check",sel:".me,#meBtnM",t:"Це все нове",x:"Зараз відкриється список змін. Він і всі підказки завжди є в меню під вашим іменем → «Що нового»."}];
   return s.filter(Boolean)}
 function wgStep(){var k=wgDemoKeys();if(!wgDesk()||!k)return null;return {tab:"home",ic:"grid",sel:k.map(function(x){return ".w-"+x}).join(","),demo:k,t:"Огляд можна зібрати під себе",x:"Затисніть будь-який блок мишкою і перетягніть на інше місце — решта самі посунуться. За правий нижній кут блок можна зробити ширшим, вужчим або вищим — сусідні блоки самі підлаштуються, щоб не лишалось порожнього місця. Усе це лише ваше; повернути як було — у «Налаштувати огляд»."}}
@@ -2559,6 +2578,16 @@ function aiRender(){var el=document.getElementById("aiPanel");if(!el)return;aiSy
   document.addEventListener("submit",function(e){if(e.target.id==="aiForm"){e.preventDefault();var v=val("aiIn");document.getElementById("aiIn").value="";aiAsk(v)}});
   var use=window.claude&&window.claude.use?window.claude.use.bind(window.claude):null;
   if(use)use("sample").then(function(fn){if(!fn)return;AI.fn=fn;if(fn.limits)Promise.resolve(fn.limits()).then(function(l){if(!l||!l.tools)AI.tools=false},function(){AI.tools=false});aiSync()},function(){})})();
+
+/* ---------- roles on the site: «братська рада» sees statistics only; deacons do not see other people's notes ---------- */
+ICO.lock='<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>';
+var COUNCIL_TABS=["home","stats"],COUNCIL_HIDE=["f3","l2","l3"];
+function isCouncil(){return !!(window.__site&&window.__site.role==="council")}
+function councilApply(){if(!isCouncil())return;document.documentElement.classList.add("council");
+  Array.prototype.forEach.call(document.querySelectorAll("#nav button[data-tab]"),function(b){if(COUNCIL_TABS.indexOf(b.dataset.tab)<0)b.hidden=true});
+  if(COUNCIL_TABS.indexOf(S.tab)<0)S.tab="home"}
+function hidNote(c){return c.note?esc(c.note):c.hn?'<span class="hid-n">'+ico("lock")+'примітку бачать автор і пастори</span>':""}
+function notesOthers(p){var L=p.notesOther||[];if(!L.length)return "";return '<div class="blk n-oth"><h3>Примітки дияконів</h3><ul class="list">'+L.map(function(n){return '<li><span class="grow"><span class="muted small">'+esc(n.by)+'</span><br>'+esc(n.text)+'</span></li>'}).join("")+'</ul><div class="muted small">Кожен диякон бачить лише свої примітки. Пастори бачать усі.</div></div>'}
 
 /* ---------- built-in assistant: understands commands by rules, no AI model needed ---------- */
 function aiLoc(){return !AI.fn||AI.off}
@@ -2896,6 +2925,10 @@ function careWord(name,cap){var p=S.pastors.some(function(x){return x&&x.name===
 
 /* ---------- what's new: shown once after an update, and always available in the account menu ---------- */
 var NEWS=[
+ {id:"2026-12-16",d:"16 грудня 2026",t:"Права доступу: пастори, диякони і братська рада",items:[
+  ["shield","Пастори бачать і змінюють усе","Як і раніше: повний доступ до карток, приміток, звітів і журналу змін."],
+  ["lock","Примітки дияконів тепер приватні","Диякон бачить лише свої примітки до людей і до зустрічей. Чужі примітки в картці приховані — там напис «примітку бачать автор і пастори». Пастори бачать усі примітки, а старі примітки, записані до цього оновлення, — тільки пастори. Захист стоїть на сервері, тож чужу примітку не дістати навіть в обхід застосунку."],
+  ["users","Нова роль — братська рада","Бачить огляд і всю статистику з іменами людей, але не відкриває картки (телефони, адреси, дати народження, примітки й зустрічі їй недоступні) і нічого не змінює. Призначити роль можна в меню під вашим іменем → «Користувачі й доступ»: біля людини виберіть «братська рада: лише статистика»."]]},
  {id:"2026-10-13",d:"13 жовтня 2026",t:"Помічник розуміє звичайні запитання",items:[
   ["spark","Питайте як у людини","Помічник тепер відповідає на звичайні запитання: «скільки дітей ходить у недільну школу?», «хто з молоді давно не був на зв'язку?», «у якому районі найбільше членів церкви?». Відповідь готує безкоштовна модель Gemini від Google."],
   ["shield","Імена й телефони до Google не потрапляють","Помічник передає тільки закодовані дані: замість імен — номери, без телефонів, адрес, дат народження і приміток. Імена у відповіді застосунок підставляє вже у вас на екрані."],
