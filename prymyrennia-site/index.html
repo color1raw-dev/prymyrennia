@@ -1084,6 +1084,15 @@ html.gr-open{overflow:hidden}
 html.council .topbar .search,html.council #gq,html.council #addBtn,html.council #remBtn,html.council #aiFab,html.council #aiBtnM,html.council #sideCard{display:none!important}
 .hid-n{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-style:italic}.hid-n svg{width:13px;height:13px;flex:none}
 .n-oth .list li{padding:10px 0}.roles-help{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+
+/* «Що нового»: buttons pinned to the bottom of the sheet */
+.dlg.news{display:flex;flex-direction:column;min-height:100%}
+.news-f{margin-top:auto;position:sticky;bottom:0;z-index:3;display:flex;flex-direction:column;gap:10px;padding:22px 0 2px;background:linear-gradient(to bottom,transparent,var(--surface) 22px)}
+.news-f .nf-row{display:flex;flex-wrap:wrap;gap:8px}
+.news-f .nf-row .btn{flex:1 1 auto;justify-content:center}
+.news-f>.btn.primary{width:100%;height:52px;justify-content:center;font-size:15px}
+.news-f{box-shadow:0 62px 0 40px var(--surface)}.news-f .l-short{display:none}
+@media(max-width:759px){.news-f{padding:16px 0 calc(14px + env(safe-area-inset-bottom,0px));gap:8px}.news-f .nf-row{flex-wrap:nowrap;gap:6px}.news-f .nf-row .btn{flex:1 1 0;min-width:0;height:42px;padding-inline:8px;font-size:13.5px;gap:6px}.news-f .l-long{display:none}.news-f .l-short{display:inline}}
 </style>
 
 <div id="pre" aria-hidden="true"><div class="pre-in"><div class="pre-l"></div><div class="pre-r"></div></div><div class="pre-w">Примирення<small>церковний облік</small></div></div>
@@ -1294,7 +1303,7 @@ SB.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(s)enter(s.
   /* after sign-in: find out whether this device is already subscribed and refresh its record */
   READY.then(function(){if(!P.ok||Notification.permission!=="granted")return;reg().then(function(r){return r.pushManager.getSubscription()}).then(function(s){P.on=!!s;tell();if(s)save(s).then(function(){},function(){})},function(){})})})();
 /* new version check: the page knows its own build id and compares it with version.txt on the server */
-(function(){var dir=location.pathname.indexOf("/prymyrennia-site")>=0?"":"prymyrennia-site/",cur="8db781a8ea58",shown=false;
+(function(){var dir=location.pathname.indexOf("/prymyrennia-site")>=0?"":"prymyrennia-site/",cur="38911b347378",shown=false;
   function latest(){return fetch(dir+"version.txt?v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){return String(t).trim()})}
   function busy(){if(document.querySelector("dialog[open]"))return true;var f=document.querySelectorAll("input,textarea");for(var i=0;i<f.length;i++){var e=f[i];if(e.type==="checkbox"||e.type==="radio"||e.type==="date"||e.id==="gq")continue;if(e.value&&e.value!==e.defaultValue)return true}return false}
   function reload(v){location.replace(location.pathname+"?v="+encodeURIComponent(v))}
@@ -1980,7 +1989,7 @@ function emp(ic,t,s){return '<div class="panel empty"><span class="ei">'+ico(ic)
 function avc(s){var h=0;s=String(s||"");for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return "c"+(h%5)}
 function short(p){return [p.last,p.first].filter(Boolean).join(" ")}
 
-function setHead(){councilApply();
+function setHead(){councilApply();hideMeetings();
   var t=TITLES[S.tab];if(S.tab==="home"&&S.me&&S.me.name)t="Вітаю, "+S.me.name.split(" ")[0]+"!";
   document.getElementById("title").textContent=t;document.getElementById("sub").textContent=SUBT[S.tab]||"";
   var av=document.getElementById("meAv");if(S.me&&S.me.avatarUrl&&!avOk(person(myPid()))){if(av.getAttribute("src")!==S.me.avatarUrl)av.src=S.me.avatarUrl;av.hidden=false}
@@ -2438,6 +2447,7 @@ function tourSteps(){var full=S.canWrite&&!lim(),s=[
   if(S.isAdmin)s.push({tab:"log",ic:"history",sel:"#app>.panel",one:1,t:"Журнал і користувачі",x:"Тут видно, хто й що змінив, і будь-яку зміну можна повернути. Тут же ви підтверджуєте нових користувачів і задаєте їм права."});
   s.push({tab:"home",ic:"spark",sel:"#aiFab,#aiBtnM",t:"Помічник",x:"Кругла кольорова кнопка: на комп'ютері внизу праворуч, на телефоні — вгорі біля пошуку. Пишіть коротко: «знайди Бурлаку», «нагадай у суботу подзвонити Вадиму», «запиши: сьогодні відвідав Вадима», «познач Вадима як служить у ЗСУ» — він знайде або запише сам. Напишіть «що ти вмієш», щоб побачити всі команди."+(AI.gem?" А можна й просто запитати: «скільки дітей ходить у недільну школу?» — відповість модель Gemini, а імена й телефони до Google не потрапляють.":"")});
   s.push({tab:"home",ic:"check",sel:".me,#meBtnM",t:"Готово",x:"Ці підказки і список останніх оновлень завжди є в меню під вашим іменем (на телефоні — кружечок угорі). Коли виходить оновлення, застосунок сам покаже, що змінилось."});
+  s=s.filter(function(x){return !x||x.tab!=="meetings"});
   if(isCouncil()){s=s.filter(function(x){return x&&COUNCIL_TABS.indexOf(x.tab)>=0&&!/aiFab|side-top/.test(x.sel||"")&&x.ic!=="grid"});s.splice(1,0,{tab:"home",ic:"shield",t:"Ваш доступ: братська рада",x:"Вам відкрита вся статистика церкви: огляд з цифрами і вкладка «Статистика» з діаграмами та мапою. Імена людей видно, але картки з телефонами, адресами, датами народження і примітками відкривають лише пастори та диякони. Змінювати дані братська рада не може."})}
   return s.filter(Boolean)}
 function tourHl(tab){Array.prototype.forEach.call(document.querySelectorAll("#nav button"),function(b){b.classList.toggle("tour-hl",!!tab&&b.dataset.tab===tab)});var m=document.getElementById("navMore");if(m)m.classList.toggle("tour-hl",!!tab&&!!document.querySelector("#navX button.tour-hl"))}
@@ -2588,6 +2598,9 @@ function councilApply(){if(!isCouncil())return;document.documentElement.classLis
   if(COUNCIL_TABS.indexOf(S.tab)<0)S.tab="home"}
 function hidNote(c){return c.note?esc(c.note):c.hn?'<span class="hid-n">'+ico("lock")+'примітку бачать автор і пастори</span>':""}
 function notesOthers(p){var L=p.notesOther||[];if(!L.length)return "";return '<div class="blk n-oth"><h3>Примітки дияконів</h3><ul class="list">'+L.map(function(n){return '<li><span class="grow"><span class="muted small">'+esc(n.by)+'</span><br>'+esc(n.text)+'</span></li>'}).join("")+'</ul><div class="muted small">Кожен диякон бачить лише свої примітки. Пастори бачать усі.</div></div>'}
+
+/* «Зібрання» is not used for now: hidden from the menu, the menu order and the tutorial */
+function hideMeetings(){var b=document.querySelector('#nav button[data-tab="meetings"]');if(b&&!b.hidden)b.hidden=true;if(S.tab==="meetings")S.tab="home"}
 
 /* ---------- built-in assistant: understands commands by rules, no AI model needed ---------- */
 function aiLoc(){return !AI.fn||AI.off}
@@ -2928,7 +2941,9 @@ var NEWS=[
  {id:"2026-12-16",d:"16 грудня 2026",t:"Права доступу: пастори, диякони і братська рада",items:[
   ["shield","Пастори бачать і змінюють усе","Як і раніше: повний доступ до карток, приміток, звітів і журналу змін."],
   ["lock","Примітки дияконів тепер приватні","Диякон бачить лише свої примітки до людей і до зустрічей. Чужі примітки в картці приховані — там напис «примітку бачать автор і пастори». Пастори бачать усі примітки, а старі примітки, записані до цього оновлення, — тільки пастори. Захист стоїть на сервері, тож чужу примітку не дістати навіть в обхід застосунку."],
-  ["users","Нова роль — братська рада","Бачить огляд і всю статистику з іменами людей, але не відкриває картки (телефони, адреси, дати народження, примітки й зустрічі їй недоступні) і нічого не змінює. Призначити роль можна в меню під вашим іменем → «Користувачі й доступ»: біля людини виберіть «братська рада: лише статистика»."]]},
+  ["users","Нова роль — братська рада","Бачить огляд і всю статистику з іменами людей, але не відкриває картки (телефони, адреси, дати народження, примітки й зустрічі їй недоступні) і нічого не змінює. Призначити роль можна в меню під вашим іменем → «Користувачі й доступ»: біля людини виберіть «братська рада: лише статистика»."],
+  ["calendar","Розділ «Зібрання» прихований","Поки ним ніхто не користується, тому прибрали його з меню, щоб не заважав. Дані нікуди не зникли — коли знадобиться, повернемо."],
+  ["check","Кнопки у «Що нового» — внизу вікна","«Зрозуміло» тепер завжди внизу, на всю ширину, а інші кнопки — над нею."]]},
  {id:"2026-10-13",d:"13 жовтня 2026",t:"Помічник розуміє звичайні запитання",items:[
   ["spark","Питайте як у людини","Помічник тепер відповідає на звичайні запитання: «скільки дітей ходить у недільну школу?», «хто з молоді давно не був на зв'язку?», «у якому районі найбільше членів церкви?». Відповідь готує безкоштовна модель Gemini від Google."],
   ["shield","Імена й телефони до Google не потрапляють","Помічник передає тільки закодовані дані: замість імен — номери, без телефонів, адрес, дат народження і приміток. Імена у відповіді застосунок підставляє вже у вас на екрані."],
@@ -2982,7 +2997,7 @@ function newsMaybe(){if(window.__grWait||document.querySelector(".gr"))return;if
 function newsDlg(){var from=S.newsFrom==null?newsLast():S.newsFrom,cut=-1;NEWS.forEach(function(n,i){if(cut<0&&n.id===from)cut=i});var L=S.newsAll||cut<0?NEWS:NEWS.filter(function(n,i){return i<Math.max(1,cut)||n.d===NEWS[0].d});
   return '<div class="dlg news"><div class="dlg-head news-h"><div><span class="news-k">'+ico("spark")+' Оновлення · '+esc(NEWS[0].d)+'</span><h2>Що нового</h2></div><button class="iconbtn x" data-act="close" aria-label="Закрити">'+ico("x")+'</button></div>'+
     L.map(function(n,i){return (i&&n.d!==NEWS[0].d?'<h3 class="news-d">Раніше · '+esc(n.d)+'</h3>':"")+'<div class="news-t">'+esc(n.t)+'</div><ul class="news-l">'+n.items.map(function(x){return '<li><span class="si">'+ico(x[0])+'</span><span><b>'+esc(x[1])+'</b><span class="muted">'+esc(x[2])+'</span></span></li>'}).join("")+'</ul>'}).join("")+
-    '<div class="bar">'+(L.length<NEWS.length?'<button class="btn" data-act="newsAll">Попередні оновлення</button>':"")+'<button class="btn" data-act="newsTour">'+ico("help")+' Усі підказки</button>'+(tourNewSteps().length?'<button class="btn" data-act="newsTourNew">'+ico("spark")+' Показати нове</button>':"")+'<span class="grow"></span><button class="btn primary" data-act="close">Зрозуміло</button></div></div>'}
+    '<div class="news-f"><div class="nf-row">'+(L.length<NEWS.length?'<button class="btn" data-act="newsAll">'+ico("clock")+'<span class="l-long"> Попередні оновлення</span><span class="l-short"> Раніше</span></button>':"")+'<button class="btn" data-act="newsTour">'+ico("help")+'<span class="l-long"> Усі підказки</span><span class="l-short"> Підказки</span></button>'+(tourNewSteps().length?'<button class="btn" data-act="newsTourNew">'+ico("spark")+'<span class="l-long"> Показати нове</span><span class="l-short"> Нове</span></button>':"")+'</div><button class="btn primary" data-act="close">Зрозуміло</button></div></div>'}
 
 /* ---------- generated avatars: a little figure drawn from the card (sex, age, ministry) ---------- */
 /* little biblical-style figures, drawn from what the card says about a person: sex, age, ministry. Same person -> same figure. */
