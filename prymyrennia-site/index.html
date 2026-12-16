@@ -1093,6 +1093,13 @@ html.council .topbar .search,html.council #gq,html.council #addBtn,html.council 
 .news-f>.btn.primary{width:100%;height:52px;justify-content:center;font-size:15px}
 .news-f{box-shadow:0 62px 0 40px var(--surface)}.news-f .l-short{display:none}
 @media(max-width:759px){.news-f{padding:16px 0 calc(14px + env(safe-area-inset-bottom,0px));gap:8px}.news-f .nf-row{flex-wrap:nowrap;gap:6px}.news-f .nf-row .btn{flex:1 1 0;min-width:0;height:42px;padding-inline:8px;font-size:13.5px;gap:6px}.news-f .l-long{display:none}.news-f .l-short{display:inline}}
+.inv{margin:14px 0 4px;padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.inv-h{display:flex;align-items:center;gap:8px;margin-bottom:10px}.inv-h svg{width:18px;height:18px}
+.inv-f{display:flex;flex-wrap:wrap;gap:8px}.inv-f input{flex:2 1 220px;min-width:0}.inv-f select{flex:1 1 170px;min-width:0}.inv-f .btn{flex:1 1 auto;justify-content:center}
+.inv-new{margin-top:12px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--ok,#2e7d32) 10%,transparent);display:flex;flex-direction:column;gap:10px}
+.inv-b{display:flex;flex-wrap:wrap;gap:6px}.inv-b .btn svg{width:15px;height:15px;margin-right:4px}
+.inv-l li{flex-wrap:wrap;gap:8px}
+@media(max-width:759px){.inv-f>*{flex:1 1 100%}.inv-b .btn{flex:1 1 auto;justify-content:center}}
 </style>
 
 <div id="pre" aria-hidden="true"><div class="pre-in"><div class="pre-l"></div><div class="pre-r"></div></div><div class="pre-w">Примирення<small>церковний облік</small></div></div>
@@ -1239,23 +1246,30 @@ var USER={me:function(){return Promise.resolve(meObj())},id:function(){return Pr
 var DOWN={save:function(o){try{var data=o.data,blob=data instanceof Blob?data:new Blob([data],{type:/\.xlsx$/i.test(o.filename)?"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":/\.json$/i.test(o.filename)?"application/json":/\.html$/i.test(o.filename)?"text/html":"application/octet-stream"});
     var a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=o.filename||"file";document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},4000);return Promise.resolve()}catch(e){return Promise.reject({code:"failed"})}}};
 window.__siteApi={updateStaff:function(uid,patch){return SB.from("staff").update(patch).eq("user_id",uid).select("user_id").then(function(r){if(r.error||!r.data||!r.data.length)throw perr(r.error||{code:"42501"});return fetchStaff()}).then(function(){notify("config");userSubs.forEach(function(s){s.emit()})})},
-  signOut:function(){return SB.auth.signOut().then(function(){location.reload()})}};
+  signOut:function(){return SB.auth.signOut().then(function(){location.reload()})},
+  invite:function(em,role,pid,name){return SB.rpc("create_invite",{p_email:em,p_role:role,p_person:pid||"",p_name:name||""}).then(function(r){if(r.error)throw r.error;return r.data})},
+  invites:function(){return SB.from("invites").select("token,email,role,person_id,name,created_at").is("used_at",null).order("created_at",{ascending:false}).then(function(r){if(r.error)throw r.error;return r.data||[]})},
+  delInvite:function(t){return SB.from("invites").delete().eq("token",t).then(function(r){if(r.error)throw r.error})}};
 window.claude={use:function(name){if(name==="db")return READY.then(function(){return DB});if(name==="user")return READY.then(function(){return USER});if(name==="downloads")return Promise.resolve(DOWN);return Promise.resolve(null)}};
 
 /* ---------- sign-in screen ---------- */
-var mode="in",busy=false,note="",noteOk=false;
+var mode="in",busy=false,note="",noteOk=false,INV=null,INVT=(function(){try{return (new URLSearchParams(location.search).get("invite")||"").replace(/[^a-f0-9]/g,"").slice(0,64)}catch(e){return ""}})();
+var IRL={deacon:"диякона",full:"пастора (повні права)",council:"члена братської ради"};
+function invClear(){INVT="";try{history.replaceState(null,"",location.pathname+location.hash)}catch(e){}}
 function authEl(){var el=document.getElementById("auth");if(!el){el=document.createElement("div");el.id="auth";document.body.appendChild(el)}return el}
 function showLogin(){var el=authEl(),reg=mode==="up";
   var keep={};["au_name","au_email","au_pass"].forEach(function(k){var i=document.getElementById(k);if(i)keep[k]=i.value});
   el.innerHTML='<div class="au-hands"></div><form class="au-card" id="auForm" novalidate><div class="au-t">Примирення<small>церковний облік для служителів</small></div>'+
     '<div class="au-tabs" role="tablist"><button type="button" role="tab" aria-selected="'+(!reg)+'" data-m="in">Вхід</button><button type="button" role="tab" aria-selected="'+reg+'" data-m="up">Реєстрація</button></div>'+
+    (reg&&INV?'<div class="au-note ok">Тебе запросили в облік як '+esc(IRL[INV.role]||"служителя")+'. Перевір ім\'я, придумай пароль — і одразу ввійдеш.</div>':"")+
     (reg?'<label>Прізвище та ім\'я<input id="au_name" autocomplete="name" placeholder="Як вас записано в церкві"></label>':"")+
-    '<label>Пошта<input id="au_email" type="email" autocomplete="email" placeholder="you@example.com"></label>'+
+    '<label>Пошта<input id="au_email" type="email" autocomplete="email" placeholder="you@example.com"'+(reg&&INV?' readonly':'')+'></label>'+
     '<label>Пароль<input id="au_pass" type="password" autocomplete="'+(reg?"new-password":"current-password")+'" placeholder="'+(reg?"Щонайменше 6 символів":"Ваш пароль")+'"></label>'+
     (note?'<div class="au-note'+(noteOk?" ok":"")+'">'+esc(note)+'</div>':"")+
     '<button class="btn primary" type="submit"'+(busy?" disabled":"")+'>'+(busy?"Зачекайте…":reg?"Зареєструватися":"Увійти")+'</button>'+
-    '<div class="au-f">'+(reg?"Після реєстрації пастор або секретар підтвердить ваш доступ.":"Немає облікового запису? Оберіть «Реєстрація».")+'</div></form>';
-  Object.keys(keep).forEach(function(k){var i=document.getElementById(k);if(i)i.value=keep[k]})}
+    '<div class="au-f">'+(reg&&INV?"Пошта вже вписана з запрошення — реєструйся саме з нею.":reg?"Після реєстрації пастор або секретар підтвердить ваш доступ.":"Немає облікового запису? Оберіть «Реєстрація».")+'</div></form>';
+  Object.keys(keep).forEach(function(k){var i=document.getElementById(k);if(i)i.value=keep[k]});
+  if(reg&&INV){var ie=document.getElementById("au_email"),inn=document.getElementById("au_name");if(ie)ie.value=INV.email;if(inn&&!inn.value)inn.value=INV.name||""}}
 function showWait(){var el=authEl(),blocked=ME&&ME.role==="blocked";
   el.innerHTML='<div class="au-hands"></div><div class="au-card"><div class="au-t">'+(blocked?"Доступ закрито":"Майже готово")+'<small>'+esc(EMAIL)+'</small></div><div class="au-f" style="text-align:left;font-size:15px;color:inherit">'+(blocked?"Ваш обліковий запис заблоковано. Зверніться до пастора або секретаря.":"Вас зареєстровано. Тепер пастор або секретар має підтвердити ваш доступ у розділі «Журнал змін → Користувачі». Напишіть йому, що ви зареєструвалися — сторінка відкриється сама, щойно доступ підтвердять.")+'</div><button class="btn" type="button" id="auOut">Вийти</button></div>'}
 function tr(m){m=String(m||"");if(/Invalid login/i.test(m))return "Невірна пошта або пароль.";if(/already registered|already been registered/i.test(m))return "Така пошта вже зареєстрована — оберіть «Вхід».";if(/not confirmed/i.test(m))return "Пошту ще не підтверджено. Відкрийте лист-підтвердження у своїй скриньці.";if(/at least 6|should be at least/i.test(m))return "Пароль має містити щонайменше 6 символів.";if(/valid email|invalid format|is invalid/i.test(m))return "Перевірте адресу пошти.";if(/rate limit|too many/i.test(m))return "Забагато спроб. Зачекайте кілька хвилин.";if(/fetch|network/i.test(m))return "Немає з'єднання. Перевірте інтернет.";return "Не вдалося: "+m}
@@ -1265,9 +1279,10 @@ document.addEventListener("submit",function(e){if(e.target.id!=="auForm")return;
   var em=(document.getElementById("au_email").value||"").trim(),pw=document.getElementById("au_pass").value||"",nm=mode==="up"?(document.getElementById("au_name").value||"").trim():"";
   if(!em||!pw||(mode==="up"&&!nm)){note=mode==="up"?"Заповніть ім'я, пошту і пароль.":"Введіть пошту і пароль.";noteOk=false;showLogin();return}
   busy=true;note="";showLogin();
-  var p=mode==="up"?SB.auth.signUp({email:em,password:pw,options:{data:{name:nm}}}):SB.auth.signInWithPassword({email:em,password:pw});
+  var md={name:nm};if(INV&&em.toLowerCase()===INV.email)md.invite=INV.token;
+  var p=mode==="up"?SB.auth.signUp({email:em,password:pw,options:{data:md}}):SB.auth.signInWithPassword({email:em,password:pw});
   p.then(function(r){busy=false;if(r.error){note=tr(r.error.message);noteOk=false;showLogin();return}
-    if(r.data&&r.data.session){enter(r.data.session.user);return}
+    if(r.data&&r.data.session){if(md.invite){INV=null;invClear()}enter(r.data.session.user);return}
     note="Ми надіслали лист на "+em+". Відкрийте його й підтвердіть пошту, потім увійдіть.";noteOk=true;mode="in";showLogin()},function(e){busy=false;note=tr(e&&e.message);noteOk=false;showLogin()})});
 var waitT=null;
 function enter(user){UID=user.id;EMAIL=user.email||"";var tries=0,errs=0;
@@ -1278,7 +1293,11 @@ function enter(user){UID=user.id;EMAIL=user.email||"";var tries=0,errs=0;
     window.__site={role:ME.role,uid:UID,email:EMAIL};live();readyRes();
 
   },function(e){if(errs++<8){setTimeout(load,2500);return}note="Немає з'єднання із сервером. Перевірте інтернет і оновіть сторінку — входити заново не потрібно.";noteOk=false;showLogin()})})()}
-SB.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(s)enter(s.user);else showLogin()},function(){showLogin()});
+function startLogin(){if(!INVT){showLogin();return}mode="up";busy=true;showLogin();
+  SB.rpc("invite_info",{p_token:INVT}).then(function(r){busy=false;if(r.data&&r.data.email){INV={token:INVT,email:r.data.email,name:r.data.name||"",role:r.data.role}}
+    else{INV=null;invClear();note="Це запрошення вже використане або застаріле. Якщо ти вже реєструвався — обери «Вхід». Інакше зареєструйся звичайно або попроси пастора надіслати нове.";noteOk=false}showLogin()},
+    function(){busy=false;showLogin()})}
+SB.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(s){if(INVT)invClear();enter(s.user)}else startLogin()},function(){startLogin()});
 /* ---------- push notifications for reminders ---------- */
 (function(){var FN="https://nbxsomiypukivlnralrv.supabase.co/functions/v1/push",ua=navigator.userAgent||"",ios=/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),alone=!!navigator.standalone||(window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches);
   var P={ok:("serviceWorker" in navigator)&&("PushManager" in window)&&("Notification" in window)&&/^https:$/.test(location.protocol),on:false,busy:false,reg:null};
@@ -1303,7 +1322,7 @@ SB.auth.getSession().then(function(r){var s=r.data&&r.data.session;if(s)enter(s.
   /* after sign-in: find out whether this device is already subscribed and refresh its record */
   READY.then(function(){if(!P.ok||Notification.permission!=="granted")return;reg().then(function(r){return r.pushManager.getSubscription()}).then(function(s){P.on=!!s;tell();if(s)save(s).then(function(){},function(){})},function(){})})})();
 /* new version check: the page knows its own build id and compares it with version.txt on the server */
-(function(){var dir=location.pathname.indexOf("/prymyrennia-site")>=0?"":"prymyrennia-site/",cur="38911b347378",shown=false;
+(function(){var dir=location.pathname.indexOf("/prymyrennia-site")>=0?"":"prymyrennia-site/",cur="8c448ce15a7e",shown=false;
   function latest(){return fetch(dir+"version.txt?v="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.text():""}).then(function(t){return String(t).trim()})}
   function busy(){if(document.querySelector("dialog[open]"))return true;var f=document.querySelectorAll("input,textarea");for(var i=0;i<f.length;i++){var e=f[i];if(e.type==="checkbox"||e.type==="radio"||e.type==="date"||e.id==="gq")continue;if(e.value&&e.value!==e.defaultValue)return true}return false}
   function reload(v){location.replace(location.pathname+"?v="+encodeURIComponent(v))}
@@ -2416,7 +2435,7 @@ function isOffice(id){return !!id&&(isPastor(id)||FULLR.some(function(r){return 
 window.__derive=function(b){try{return derive(b).deacon||""}catch(e){return ""}};
 var SROLE={pending:"очікує підтвердження",deacon:"диякон: бачить усіх, змінює своїх",council:"братська рада: лише статистика",full:"повні права",owner:"власник",blocked:"заблоковано"};
 function usersPanel(){if(!window.__SITE)return usersPanel0();var rows=(window.__staff||[]).slice().sort(function(a,b){return (a.role==="pending"?0:1)-(b.role==="pending"?0:1)||(a.name||a.email).localeCompare(b.name||b.email,"uk")}),pend=rows.filter(function(r){return r.role==="pending"}).length;
-  return '<div class="panel pad">'+sh("Користувачі",rows.length)+'<div class="muted small hint">Кожен служитель сам реєструється на сайті зі своєю поштою і паролем, після чого з\'являється тут як «очікує підтвердження». Переконайтеся, що це справді він, виберіть права й прив\'яжіть до картки. Диякона обов\'язково прив\'яжіть до його картки — за нею визначаються «його» люди.</div><div class="box small roles-help"><div><b>Пастори</b> (повні права) бачать і змінюють усе.</div><div><b>Диякони</b> бачать усіх, змінюють своїх людей. Чужих приміток до людей і до зустрічей не бачать.</div><div><b>Братська рада</b> бачить усю статистику й імена, але не відкриває картки людей і нічого не змінює.</div></div>'+(pend?'<div class="alert"><span class="grow">Чекають підтвердження: '+pend+'</span></div>':"")+
+  return '<div class="panel pad">'+sh("Користувачі",rows.length)+'<div class="muted small hint">Найпростіше — надіслати запрошення: впиши пошту служителя і права, він відкриє посилання, придумає пароль і одразу ввійде з цими правами. Якщо служитель зареєструвався сам, він з\'явиться тут як «очікує підтвердження» — переконайся, що це справді він, вибери права й прив\'яжи до картки. Диякона обов\'язково прив\'яжіть до його картки — за нею визначаються «його» люди.</div><div class="box small roles-help"><div><b>Пастори</b> (повні права) бачать і змінюють усе.</div><div><b>Диякони</b> бачать усіх, змінюють своїх людей. Чужих приміток до людей і до зустрічей не бачать.</div><div><b>Братська рада</b> бачить усю статистику й імена, але не відкриває картки людей і нічого не змінює.</div></div>'+(pend?'<div class="alert"><span class="grow">Чекають підтвердження: '+pend+'</span></div>':"")+invPanel()+
     '<ul class="list rem">'+rows.map(function(r){var mine=S.uid===r.user_id,lock=r.role==="owner"&&!S.isOwner;return '<li><span class="rn">'+esc(r.name||"без імені")+(mine?' <span class="muted small">(ви)</span>':"")+'<br><span class="muted small" style="font-weight:400">'+esc(r.email)+'</span></span>'+
       '<select data-srole="'+esc(r.user_id)+'" aria-label="Права"'+(mine||lock?" disabled":"")+'>'+Object.keys(SROLE).filter(function(k){return k!=="owner"||S.isOwner||r.role==="owner"}).map(function(k){return '<option value="'+k+'"'+(r.role===k?" selected":"")+'>'+SROLE[k]+'</option>'}).join("")+'</select>'+
       '<select class="grow" data-sperson="'+esc(r.user_id)+'" aria-label="Картка людини"'+(lock?" disabled":"")+'><option value="">не прив\'язано до картки</option>'+all().filter(function(x){return x.d.active||x.p.id===r.person_id}).map(function(x){return '<option value="'+esc(x.p.id)+'"'+(r.person_id===x.p.id?" selected":"")+'>'+esc(x.n)+'</option>'}).join("")+'</select></li>'}).join("")+'</ul></div>'}
@@ -2431,7 +2450,7 @@ function renderDlg(){if(S.mode==="rems"){var sc=dlg.open?dlg.scrollTop:0;dlg.inn
 /* ---------- first-run tour ---------- */
 var TOUR=null;
 function tourSteps(){var full=S.canWrite&&!lim(),s=[
-  {tab:"home",ic:"spark",t:"Вітаємо в обліку «Примирення»",x:"Це робочий інструмент служителів: люди, служіння, малі групи, зібрання й нагадування в одному місці. Покажу головне за хвилину."},
+  {tab:"home",ic:"spark",t:"Вітаємо в обліку «Примирення»",x:"Це робочий інструмент служителів: люди, служіння, малі групи й нагадування в одному місці. Покажу головне за хвилину."},
   {tab:"home",ic:"grid",sel:".side-top,#nav button,.me",t:"Меню",x:"Усі розділи зібрані в одній панелі: на комп'ютері вона ліворуч, на телефоні — внизу екрана, гортається вбік. Під меню — ваш акаунт: там підказки, «Що нового», налаштування огляду і «Порядок меню» — розділи можна перетягнути в зручному вам порядку."},
   {tab:"home",ic:"book",sel:".w-verse,.w-stats,.w-f1,.w-f2,.w-f3",t:"Огляд",x:"Угорі — слово на сьогодні. Нижче головні цифри церкви: натисніть на картку, щоб перейти до списку. Картка «Медіанний вік» відкриває статистику за віком і віковими групами. Ще нижче — блок «Служіння» і «Останні зміни»: хто і що змінив. Які блоки показувати, ви вибираєте в «Налаштувати огляд». На комп'ютері блоки можна перетягувати мишкою і розтягувати за правий нижній кут — як віджети на телефоні."},
   wgStep(),
@@ -2445,6 +2464,7 @@ function tourSteps(){var full=S.canWrite&&!lim(),s=[
   s.push({tab:"stats",ic:"pin",sel:"#app>.mapc",t:"Мапа Чернівців",x:"Справжні обриси міста з районами. Цифра біля району — скільки там живе членів церкви. Натисніть на район — відкриється вікно з його статистикою і людьми. Район вибирається в картці людини або береться з адреси."});
   if(full)s.push({tab:"reports",ic:"chart",sel:"#app>.panel",one:1,t:"Звіти",x:"Річний підсумок, прийняті й вибулі, звіт ЄХБ, вік і стать. Усе вивантажується в Excel. Раз на тиждень зберігайте резервну копію."});
   if(S.isAdmin)s.push({tab:"log",ic:"history",sel:"#app>.panel",one:1,t:"Журнал і користувачі",x:"Тут видно, хто й що змінив, і будь-яку зміну можна повернути. Тут же ви підтверджуєте нових користувачів і задаєте їм права."});
+  if(S.isAdmin&&window.__SITE)s.push({tab:"log",ic:"mail",sel:".inv",one:1,t:"Запросити служителя",x:"Впиши пошту служителя, вибери права і натисни «Створити запрошення». Надішли посилання листом або в месенджер — служитель придумає пароль і одразу ввійде з цими правами, без підтвердження."});
   s.push({tab:"home",ic:"spark",sel:"#aiFab,#aiBtnM",t:"Помічник",x:"Кругла кольорова кнопка: на комп'ютері внизу праворуч, на телефоні — вгорі біля пошуку. Пишіть коротко: «знайди Бурлаку», «нагадай у суботу подзвонити Вадиму», «запиши: сьогодні відвідав Вадима», «познач Вадима як служить у ЗСУ» — він знайде або запише сам. Напишіть «що ти вмієш», щоб побачити всі команди."+(AI.gem?" А можна й просто запитати: «скільки дітей ходить у недільну школу?» — відповість модель Gemini, а імена й телефони до Google не потрапляють.":"")});
   s.push({tab:"home",ic:"check",sel:".me,#meBtnM",t:"Готово",x:"Ці підказки і список останніх оновлень завжди є в меню під вашим іменем (на телефоні — кружечок угорі). Коли виходить оновлення, застосунок сам покаже, що змінилось."});
   s=s.filter(function(x){return !x||x.tab!=="meetings"});
@@ -2465,14 +2485,18 @@ function tourShow(){var el=document.getElementById("tour");wgDemoStop();if(!TOUR
   el.innerHTML='<span class="si t-lime">'+ico(st.ic)+'</span><div class="tr-b"><div class="tr-n">'+(TOUR.kind==="new"?"Нове · ":"")+'Крок '+(TOUR.i+1)+' з '+TOUR.s.length+'</div><b>'+esc(st.t)+'</b><p>'+esc(st.x)+'</p>'+(st.art==="nav"?'<div class="tr-art" aria-hidden="true"><i></i><i class="a"></i><i class="b"></i><i class="mv"></i><i></i><u></u></div>':"")+(st.demo&&wgDesk()?'<div class="tr-live">'+ico("play")+' Дивіться на картки вище — показую, як це працює</div>':"")+'<div class="bar"><button class="link small" data-act="tourEnd">Пропустити</button><span class="grow"></span>'+(TOUR.i?'<button class="btn small" data-act="tourPrev">Назад</button>':"")+'<button class="btn small primary" data-act="tourNext">'+(TOUR.i===TOUR.s.length-1?(TOUR.kind==="new"?"Що нового":"Почати роботу"):"Далі")+'</button></div></div>'}
 function tourStart(){if(dlg.open)dlg.close();if(AI.open){AI.open=false;aiRender()}S.dashEdit=false;TOUR={i:0,s:tourSteps()};tourShow()}
 /* short tour for people who already know the app: only what the latest update brought. Rewrite these steps together with every new NEWS entry and keep TOURNEW_ID equal to its id. */
-var TOURNEW_ID="2026-12-16";
-function tourNewSteps(){if(typeof NEWS==="undefined"||NEWS[0].id!==TOURNEW_ID)return [];var dk=window.__SITE&&lim(),s=[
+var TOURNEW_ID="2026-12-16b";
+function tourNewSteps(){if(typeof NEWS==="undefined"||NEWS[0].id!==TOURNEW_ID)return [];var dk=window.__SITE&&lim(),adm=S.isAdmin&&window.__SITE,prev=(S.newsFrom!=null?S.newsFrom:newsLast())==="2026-12-16";
+  var add=[adm?{tab:"log",ic:"mail",sel:".inv",one:1,t:"Запросити служителя",x:"Впиши пошту служителя, вибери права і натисни «Створити запрошення». Надішли посилання листом або в месенджер — служитель придумає пароль і одразу ввійде з цими правами, без підтвердження."}:null,
+    {tab:"home",ic:"spark",t:"Помічник: хто наймолодший",x:"Запитай помічника «хто наймолодший член церкви?» або «хто найстарший?» — отримаєш точну відповідь і список за віком."}];
+  if(prev)return [{tab:"home",ic:"spark",t:"Ще трохи нового",x:"Кілька секунд — що додалось сьогодні."}].concat(add,[{tab:"home",ic:"check",sel:".me,#meBtnM",t:"Це все нове",x:"Список змін завжди є в меню під твоїм іменем → «Що нового»."}]).filter(Boolean);
+  var s=[
   {tab:"home",ic:"shield",t:"Вийшло оновлення",x:"Пів хвилини: тепер у застосунку чіткі права доступу — пастори, диякони і нова роль «братська рада»."},
   dk?{tab:"people",ic:"lock",sel:"#app>.panel",one:1,t:"Ваші примітки — лише ваші",x:"Примітки до людей і до зустрічей, які пишете ви, бачите тільки ви і пастори. Чужі примітки в картках тепер приховані: на їхньому місці напис «примітку бачать автор і пастори». Самі зустрічі й події видно, як і раніше."}
     :{tab:"people",ic:"lock",sel:"#app>.panel",one:1,t:"Примітки дияконів приватні",x:"Диякони бачать лише свої примітки до людей і до зустрічей. Пастори бачать усі: у картці людини з'явився блок «Примітки дияконів». Старі примітки бачать тільки пастори."},
   S.isAdmin&&window.__SITE?{tab:"log",ic:"users",sel:"#app>.panel",one:1,t:"Нова роль: братська рада",x:"У списку користувачів біля кожного можна вибрати «братська рада: лише статистика». Такий служитель бачить огляд і всю статистику з іменами, але не відкриває картки людей і нічого не змінює."}:null,
   {tab:"home",ic:"check",sel:".me,#meBtnM",t:"Це все нове",x:"Зараз відкриється список змін. Він і всі підказки завжди є в меню під вашим іменем → «Що нового»."}];
-  return s.filter(Boolean)}
+  s.splice(s.length-1,0,add[0],add[1]);return s.filter(Boolean)}
 function wgStep(){var k=wgDemoKeys();if(!wgDesk()||!k)return null;return {tab:"home",ic:"grid",sel:k.map(function(x){return ".w-"+x}).join(","),demo:k,t:"Огляд можна зібрати під себе",x:"Затисніть будь-який блок мишкою і перетягніть на інше місце — решта самі посунуться. За правий нижній кут блок можна зробити ширшим, вужчим або вищим — сусідні блоки самі підлаштуються, щоб не лишалось порожнього місця. Усе це лише ваше; повернути як було — у «Налаштувати огляд»."}}
 function tourNewStart(){var s=tourNewSteps();if(!s.length)return false;if(dlg.open)dlg.close();if(AI.open){AI.open=false;aiRender()}S.dashEdit=false;TOUR={i:0,s:s,kind:"new"};tourShow();return true}
 function tourEnd(){if(TOUR&&TOUR.kind==="new"){TOUR=null;tourShow();go("home");S.card=null;S.mode="news";S.newsAll=false;renderDlg();newsSeen();return}TOUR=null;tourShow();if(!S.tourDone){S.tourDone=true;dashSave()}newsSeen();go("home")}
@@ -2601,6 +2625,45 @@ function notesOthers(p){var L=p.notesOther||[];if(!L.length)return "";return '<d
 
 /* «Зібрання» is not used for now: hidden from the menu, the menu order and the tutorial */
 function hideMeetings(){var b=document.querySelector('#nav button[data-tab="meetings"]');if(b&&!b.hidden)b.hidden=true;if(S.tab==="meetings")S.tab="home"}
+
+ICO.mail='<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/>';
+ICO.share='<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13"/>';
+/* ---------- invitations: e-mail + role -> a personal link; the person registers through it and gets the role at once ---------- */
+var INVS=null,INVNEW=null,INVBUSY=false,IROLE={deacon:"диякон",full:"пастор (повні права)",council:"братська рада"};
+function invLoad(){var a=window.__siteApi;if(!a||!a.invites){INVS=[];return}a.invites().then(function(L){INVS=L||[];if(S.tab==="log")render()},function(){INVS=[];if(S.tab==="log")render()})}
+function invUrl(t){return location.origin+location.pathname+"?invite="+t}
+function invText(i){return "Мир тобі! Запрошую тебе в церковний облік «Примирення» ("+IROLE[i.role]+").\n\nВідкрий посилання, придумай пароль — і одразу ввійдеш:\n"+invUrl(i.token)+"\n\nЗареєструйся саме з цією поштою: "+i.email+"\nПосилання діє 30 днів."}
+function invMail(i){return "mailto:"+encodeURIComponent(i.email)+"?subject="+encodeURIComponent("Запрошення в облік «Примирення»")+"&body="+encodeURIComponent(invText(i))}
+function invBtns(i){return '<a class="btn small primary" href="'+esc(invMail(i))+'">'+ico("mail")+'Листом</a>'+
+  (navigator.share?'<button class="btn small" type="button" data-act="invShare" data-t="'+esc(i.token)+'">'+ico("share")+'Месенджером</button>':"")+
+  '<button class="btn small" type="button" data-act="invCopy" data-t="'+esc(i.token)+'">'+ico("copy")+'Копіювати</button>'}
+function invPanel(){if(!window.__SITE||!window.__siteApi||!window.__siteApi.invite)return "";if(INVS===null){INVS=[];invLoad()}
+  var opts=all().filter(function(x){return x.d.active}).map(function(x){return '<option value="'+esc(x.p.id)+'">'+esc(x.n)+'</option>'}).join("");
+  var h='<div class="inv"><div class="inv-h">'+ico("mail")+'<b>Запросити служителя</b></div>'+
+    '<form class="inv-f" id="invForm"><input id="inv_em" type="email" placeholder="пошта служителя" aria-label="Пошта" autocomplete="off" required>'+
+    '<select id="inv_role" aria-label="Права">'+Object.keys(IROLE).map(function(k){return '<option value="'+k+'">'+IROLE[k]+'</option>'}).join("")+'</select>'+
+    '<select id="inv_p" aria-label="Картка людини"><option value="">картка — пізніше</option>'+opts+'</select>'+
+    '<button class="btn primary" type="submit"'+(INVBUSY?" disabled":"")+'>'+(INVBUSY?"Зачекай…":"Створити запрошення")+'</button></form>';
+  if(INVNEW)h+='<div class="inv-new"><div><b>Запрошення готове.</b> Надішли його '+esc(INVNEW.email)+' — листом зі своєї пошти або в месенджер.</div><div class="inv-b">'+invBtns(INVNEW)+'</div></div>';
+  var L=(INVS||[]).filter(function(i){return !INVNEW||i.token!==INVNEW.token});
+  if(L.length)h+='<div class="muted small" style="margin:12px 0 6px">Ще не прийняті:</div><ul class="list rem inv-l">'+L.map(function(i){var p=i.person_id&&person(i.person_id);
+    return '<li><span class="rn">'+esc(i.email)+'<br><span class="muted small" style="font-weight:400">'+esc(IROLE[i.role]||i.role)+(p?" · "+esc(fio(p)):"")+' · '+fd(String(i.created_at).slice(0,10))+'</span></span><span class="inv-b">'+invBtns(i)+
+      '<button class="btn small" type="button" data-act="invDel" data-t="'+esc(i.token)+'">Скасувати</button></span></li>'}).join("")+'</ul>';
+  return h+'</div>'}
+function invFind(t){if(INVNEW&&INVNEW.token===t)return INVNEW;return (INVS||[]).filter(function(i){return i.token===t})[0]}
+document.addEventListener("submit",function(e){if(e.target.id!=="invForm")return;e.preventDefault();if(INVBUSY)return;
+  var em=(document.getElementById("inv_em").value||"").trim().toLowerCase(),role=document.getElementById("inv_role").value,pid=document.getElementById("inv_p").value,p=pid&&person(pid);
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){toast("Перевір адресу пошти.");return}
+  INVBUSY=true;render();window.__siteApi.invite(em,role,pid,p?fio(p):"").then(function(r){INVBUSY=false;r=r||{};
+    if(r.token){INVNEW={token:r.token,email:em,role:role,person_id:pid,created_at:new Date().toISOString()};invLoad();toast("Запрошення створено")}
+    else if(r.exists)toast(r.exists==="pending"?"Ця пошта вже зареєстрована і чекає підтвердження — вибери права в списку нижче.":"Ця пошта вже має доступ. Права можна змінити в списку нижче.");
+    else toast(r.error==="email"?"Перевір адресу пошти.":"Не вдалося створити запрошення.");render()},
+    function(){INVBUSY=false;render();toast("Не вдалося створити запрошення. Можливо, бракує прав.")})});
+document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-act^=inv]");if(!b)return;var a=b.dataset.act,i=invFind(b.dataset.t);if(!i)return;
+  if(a==="invCopy"){(navigator.clipboard?navigator.clipboard.writeText(invText(i)):Promise.reject()).then(function(){toast("Запрошення скопійовано — встав у месенджер або лист")},function(){toast(invUrl(i.token))})}
+  else if(a==="invShare"){navigator.share({title:"Запрошення в облік «Примирення»",text:invText(i)}).catch(function(){})}
+  else if(a==="invDel"){if(!confirm("Скасувати запрошення для "+i.email+"? Посилання перестане діяти."))return;
+    window.__siteApi.delInvite(i.token).then(function(){if(INVNEW&&INVNEW.token===i.token)INVNEW=null;INVS=(INVS||[]).filter(function(x){return x.token!==i.token});render();toast("Запрошення скасовано")},function(){toast("Не вдалося скасувати.")})}});
 
 /* ---------- built-in assistant: understands commands by rules, no AI model needed ---------- */
 function aiLoc(){return !AI.fn||AI.off}
@@ -2738,6 +2801,15 @@ function aiLocal(q){var s=lcN(q).replace(/\s+/g," ").trim(),T=lcTok(q),P,x,d,v,m
     if(R.excl.length)A.push("Час перевірити вилучених: "+R.excl.map(function(r0){return r0.x.n}).join(", ")+".");
     return {kind:"info",say:A.length?A.join("\n\n")+(R.mine.length?"\n\nЩоб закрити, напишіть «виконано: » і кілька слів із нагадування.":""):"Нагадувань немає."}}
   /* lists */
+  if(!P.length&&/наймолод|найстарш|наймолоч|найменш\S* за віком|найбільш\S* за віком|самий молод|самий старш|найюн/.test(s)){
+    var old=/найстарш|найбільш\S* за віком|самий старш/.test(s),wide=/(всіх|усіх|людей|людина|людину|відвідувач|кандидат|у списку)/.test(s)&&!/член/.test(s);
+    var pool=(wide?all():act()),known=pool.filter(function(z){return z.a!=null}),nk=(s.match(/\b(\d{1,2})\b/)||[])[1];nk=nk?Math.min(30,+nk):5;
+    known.sort(function(a,b){return old?String(a.p.birth).localeCompare(String(b.p.birth)):String(b.p.birth).localeCompare(String(a.p.birth))});
+    if(!known.length)return {kind:"info",sure:true,say:"У жодної картки"+(wide?"":" чинних членів")+" немає дати народження."};
+    var top=known[0],miss=pool.length-known.length;
+    return {kind:"info",sure:true,who:top.p.id,say:(old?"Найстарший":"Наймолодший")+(wide?" у списку":" чинний член церкви")+" — "+top.n+", "+top.a+" р. (народження "+fd(top.p.birth)+")."+
+      (known.length>1?"\nЗа віком:":"")+(miss?"\n\nБез дати народження: "+miss+" — їх не враховано.":""),
+      list:known.slice(0,nk).map(function(z){return lcLine(z,z.a+" р. · "+fd(z.p.birth))})}}
   if(!P.length){
     if(/народж|іменин|річниц|найближчі дат|ювіле/.test(s)){A=upcoming(30);return A.length?{kind:"info",say:"Найближчі 30 днів — "+A.length+":",list:A.slice(0,30).map(function(b){return lcLine(b.x,b.dm+" · "+b.label+(b.diff===0?" · сьогодні":b.diff===1?" · завтра":" · через "+b.diff+" дн."))})}:{kind:"info",say:"У найближчі 30 днів дат немає."}}
     var F=[[/без контакт|давно не (дзвон|відвід|контакт|було контакт)|кого (треба )?відвідати/,"nocontact","Без контакту понад 3 місяці","active"],[/без телефон|без номер/,"nophone","Без телефону","active"],[/без адрес/,"noaddr","Без адреси","active"],[/без (дати |дня )?народж/,"nobirth","Без дати народження","active"],[/без (дати )?хрещ/,"nobapt","Без дати хрещення","active"],[/не в (малій |малих )?груп|без (малої )?груп/,"nogroup","Не в малій групі","active"],[/75|літн|старш|похил/,"old","75 років і старші","active"],[/прийнят|нові член|новоприйнят|нових член/,"newyear","Прийняті цього року","all"]];
@@ -2761,7 +2833,7 @@ function aiLocal(q){var s=lcN(q).replace(/\s+/g," ").trim(),T=lcTok(q),P,x,d,v,m
   if(W.length&&W.length<=4){A=all().filter(function(z){var h=hay(z);return W.every(function(w){return h.indexOf(w.length>5?w.slice(0,w.length-2):w)>=0})});if(A.length)return lcList("Знайдено за текстом карток",A)}
   r=lcHelp("Не зрозумів запит.");r.kind="none";return r}
 function aiAsk(q){q=String(q||"").trim();if(!q||AI.busy)return;var r=null;try{r=aiLocal(q)}catch(e){r=null}
-  if(!aiLoc()&&!(r&&(r.kind==="act"||AI.gem&&gemLocal(r,q))))return aiAskAI(q);
+  if(!aiLoc()&&!(r&&(r.kind==="act"||r.sure||AI.gem&&gemLocal(r,q))))return aiAskAI(q);
   if(!r)r={kind:"none",say:"Не вдалося розібрати запит. Спробуйте простіше."};
   AI.log.push({r:"u",t:q});if(r.say)AI.log.push({r:"a",t:r.say});if(r.list&&r.list.length)AI.log.push({r:"ppl",l:r.list});if(r.help)AI.log.push({r:"help"});
   if(r.who)AI.lastP=r.who;AI.openCard="";AI.goTab="";
@@ -2938,6 +3010,10 @@ function careWord(name,cap){var p=S.pastors.some(function(x){return x&&x.name===
 
 /* ---------- what's new: shown once after an update, and always available in the account menu ---------- */
 var NEWS=[
+ {id:"2026-12-16b",d:"16 грудня 2026",t:"Запрошення для служителів",items:[
+  ["mail","Запросити служителя за поштою","У «Користувачі й доступ» пастор вписує пошту служителя і права — з'являється особисте посилання. Його можна надіслати листом зі своєї пошти або в месенджер. Служитель відкриває посилання, придумує пароль і одразу входить з цими правами, без підтвердження."],
+  ["lock","Посилання працює лише для цієї пошти","Зареєструватися за запрошенням можна тільки з тією поштою, на яку його створили. Посилання діє 30 днів і спрацьовує один раз; непотрібне можна скасувати."],
+  ["spark","Помічник знає, хто наймолодший і найстарший","На «хто наймолодший член церкви?» чи «хто найстарший?» помічник тепер дає точну відповідь і список за віком. А складні запитання до Gemini більше не обриваються на «Відповіді немає»."]]},
  {id:"2026-12-16",d:"16 грудня 2026",t:"Права доступу: пастори, диякони і братська рада",items:[
   ["shield","Пастори бачать і змінюють усе","Як і раніше: повний доступ до карток, приміток, звітів і журналу змін."],
   ["lock","Примітки дияконів тепер приватні","Диякон бачить лише свої примітки до людей і до зустрічей. Чужі примітки в картці приховані — там напис «примітку бачать автор і пастори». Пастори бачать усі примітки, а старі примітки, записані до цього оновлення, — тільки пастори. Захист стоїть на сервері, тож чужу примітку не дістати навіть в обхід застосунку."],
